@@ -19,16 +19,19 @@ import com.example.EVProject.services.BillingService;
 import com.example.EVProject.services.OcppActionService;
 import com.example.EVProject.utils.IdDeviceValidator;
 import com.example.EVProject.utils.OcppMessageParser;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
@@ -41,6 +44,7 @@ import java.util.ArrayList;
 
 @RestController
 @RequestMapping("/api/charging-stations")
+@CrossOrigin(origins = "*", allowedHeaders = "*")
 public class ChargingStationController {
 
     @Autowired
@@ -93,49 +97,83 @@ public class ChargingStationController {
         service.deleteStation(id);
     }
 
-    @PostMapping("/status")
+    @PostMapping(value = "/status", consumes = MediaType.ALL_VALUE)
     public ResponseEntity<?> updateChargingStationStatus(
             @RequestBody String rawBody,
-            @RequestHeader("USER") String user,
-            @RequestHeader("DIGEST") String digest,
-            @RequestHeader("IdDevice") String idDevice) {
+            @RequestHeader(value = "USER", required = false) String user,
+            @RequestHeader(value = "DIGEST", required = false) String digest,
+            @RequestHeader(value = "IdDevice", required = false) String idDevice) {
 
         LocalDateTime receivedTime = LocalDateTime.now(ZoneOffset.UTC);
         OcppMessageLog logEntry = new OcppMessageLog();
+        ObjectMapper objectMapper = new ObjectMapper();
 
         try {
-            if (!"test".equals(user) || !"test123".equals(digest)) {
+            if ((user != null || digest != null) && (!"test".equals(user) || !"test123".equals(digest))) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "AUTHENTICATION_FAILURE"));
             }
-            idDeviceValidator.validate(idDevice);
-            var parsed = OcppMessageParser.parse(rawBody);
-            if (!"StatusNotification".equalsIgnoreCase(parsed.action())) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Invalid action type"));
+            if (idDevice != null && !idDevice.isBlank()) {
+                idDeviceValidator.validate(idDevice);
+                logEntry.setIdDevice(idDevice);
             }
-            var payload = parsed.payload();
-            Integer connectorId = payload.get("connectorId").asInt();
-            String errorCode = payload.get("errorCode").asText();
-            String status = payload.get("status").asText();
-            String timestampStr = payload.get("timestamp").asText();
-            LocalDateTime timestamp = LocalDateTime.parse(timestampStr.replace("Z", ""));
 
-            logEntry.setIdDevice(idDevice);
-            logEntry.setMessageId(parsed.messageId());
-            logEntry.setAction(parsed.action());
-            logEntry.setMessageTypeId(parsed.messageTypeId());
+            JsonNode root = objectMapper.readTree(rawBody);
+            if (root.isArray()) {
+                var parsed = OcppMessageParser.parse(rawBody);
+                if (!"StatusNotification".equalsIgnoreCase(parsed.action())) {
+                    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Invalid action type"));
+                }
+                var payload = parsed.payload();
+                Integer connectorId = requiredInt(payload, "connectorId", "stationId", "id");
+                String errorCode = optionalText(payload, "errorCode", "NoError");
+                String status = requiredText(payload, "status");
+                LocalDateTime timestamp = parseTimestamp(optionalText(payload, "timestamp", null));
+
+                if (idDevice == null || idDevice.isBlank()) {
+                    logEntry.setIdDevice("UNKNOWN");
+                }
+                logEntry.setMessageId(parsed.messageId());
+                logEntry.setAction(parsed.action());
+                logEntry.setMessageTypeId(parsed.messageTypeId());
+                logEntry.setPayload(payload.toString());
+                logEntry.setReceivedAt(receivedTime);
+
+                Integer statusCode = mapStatusStringToCode(status);
+                service.updateChargingStationStatus(connectorId, statusCode, errorCode, timestamp);
+
+                Object[] ocppResponse = new Object[]{3, parsed.messageId(), new HashMap<>()};
+                logEntry.setResponse(objectMapper.writeValueAsString(ocppResponse));
+                logEntry.setRespondedAt(LocalDateTime.now(ZoneOffset.UTC));
+                messageLogRepo.save(logEntry);
+
+                return ResponseEntity.ok(ocppResponse);
+            }
+
+            JsonNode payload = root.has("statusNotification") ? root.get("statusNotification") : root;
+            Integer connectorId = firstInt(root, payload, "connectorId", "stationId", "id");
+            String errorCode = firstText(root, payload, "errorCode", "NoError");
+            String status = firstText(root, payload, "status", null);
+            LocalDateTime timestamp = parseTimestamp(firstText(root, payload, "timestamp", null));
+
+            if (idDevice == null || idDevice.isBlank()) {
+                logEntry.setIdDevice("UNKNOWN");
+            }
+            logEntry.setMessageId(optionalText(root, "messageId", null));
+            logEntry.setAction(optionalText(root, "action", "StatusNotification"));
+            logEntry.setMessageTypeId(root.path("messageTypeId").asInt(2));
             logEntry.setPayload(payload.toString());
             logEntry.setReceivedAt(receivedTime);
 
             Integer statusCode = mapStatusStringToCode(status);
             service.updateChargingStationStatus(connectorId, statusCode, errorCode, timestamp);
 
-            Object[] ocppResponse = new Object[]{3, parsed.messageId(), new HashMap<>()};
-            logEntry.setResponse(new ObjectMapper().writeValueAsString(ocppResponse));
+            Map<String, Object> response = Map.of("status", "Accepted");
+            logEntry.setResponse(objectMapper.writeValueAsString(response));
             logEntry.setRespondedAt(LocalDateTime.now(ZoneOffset.UTC));
             messageLogRepo.save(logEntry);
 
-            return ResponseEntity.ok(ocppResponse);
-        } catch (IllegalArgumentException e) {
+            return ResponseEntity.ok(response);
+        } catch (IllegalArgumentException | EntityNotFoundException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", e.getMessage()));
         } catch (Exception e) {
             e.printStackTrace();
@@ -146,10 +184,67 @@ public class ChargingStationController {
         }
     }
 
+    private Integer requiredInt(JsonNode node, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            JsonNode value = node.path(fieldName);
+            if (!value.isMissingNode() && !value.isNull()) {
+                return value.asInt();
+            }
+        }
+        throw new IllegalArgumentException("Missing station id");
+    }
+
+    private String requiredText(JsonNode node, String fieldName) {
+        String value = optionalText(node, fieldName, null);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Missing " + fieldName);
+        }
+        return value;
+    }
+
+    private String optionalText(JsonNode node, String fieldName, String defaultValue) {
+        JsonNode value = node.path(fieldName);
+        if (value.isMissingNode() || value.isNull()) {
+            return defaultValue;
+        }
+        String text = value.asText();
+        return text == null || text.isBlank() ? defaultValue : text;
+    }
+
+    private Integer firstInt(JsonNode root, JsonNode payload, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            JsonNode value = payload.path(fieldName);
+            if (!value.isMissingNode() && !value.isNull()) {
+                return value.asInt();
+            }
+            value = root.path(fieldName);
+            if (!value.isMissingNode() && !value.isNull()) {
+                return value.asInt();
+            }
+        }
+        throw new IllegalArgumentException("Missing station id");
+    }
+
+    private String firstText(JsonNode root, JsonNode payload, String fieldName, String defaultValue) {
+        String value = optionalText(payload, fieldName, null);
+        return value != null ? value : optionalText(root, fieldName, defaultValue);
+    }
+
+    private LocalDateTime parseTimestamp(String timestamp) {
+        if (timestamp == null || timestamp.isBlank()) {
+            return LocalDateTime.now(ZoneOffset.UTC);
+        }
+        try {
+            return OffsetDateTime.parse(timestamp).toLocalDateTime();
+        } catch (Exception ignored) {
+            return LocalDateTime.parse(timestamp.replace("Z", ""));
+        }
+    }
+
     @PostMapping("/heartbeat")
     public ResponseEntity<?> handleHeartbeat(
             @RequestBody String rawBody,
-            @RequestHeader("IdDevice") String idDevice) {
+            @RequestHeader(value = "IdDevice", required = false) String idDevice) {
 
         LocalDateTime receivedTime = LocalDateTime.now(ZoneOffset.UTC).plusHours(5).plusMinutes(30);
         try {
@@ -224,7 +319,10 @@ public ResponseEntity<?> handleAuthorize(
         System.out.println("✅ Selected EV Owner: " + randomOwner.getUsername() + " with ID_TAG: " + idTag);
 
         // ✅ CRITICAL: Check if idTag exists in ID_TAG_INFO, if not, create it
-        Optional<IdTagInfo> existingTagOpt = idTagInfoRepository.findByIdTag(idTag);
+        List<IdTagInfo> existingTags = idTagInfoRepository.findByIdTag(idTag);
+        Optional<IdTagInfo> existingTagOpt = existingTags.isEmpty()
+                ? Optional.empty()
+                : Optional.of(existingTags.get(0));
         IdTagInfo tagInfo;
         LocalDateTime expiryDate;
         String status;
@@ -337,18 +435,13 @@ public ResponseEntity<?> handleAuthorize(
     }
 
     @PostMapping("/stopTransaction")
-    @Transactional
     public ResponseEntity<?> handleStopTransaction(
             @RequestBody String rawBody,
-            @RequestHeader("IdDevice") String idDevice) {
+            @RequestHeader(value = "IdDevice", required = false) String idDevice) {
 
     LocalDateTime receivedAt = LocalDateTime.now();
 
     try {
-        // ✅ Validate header IdDevice
-        idDeviceValidator.validate(idDevice);
-
-        // ✅ Parse OCPP message
         var parsed = OcppMessageParser.parse(rawBody);
         if (parsed.messageTypeId() != 2 || !"StopTransaction".equalsIgnoreCase(parsed.action())) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
@@ -367,6 +460,19 @@ public ResponseEntity<?> handleAuthorize(
         }
 
         // ✅ Check session existence
+        if ((idDevice == null || idDevice.isBlank()) && idTag != null && !idTag.isBlank()) {
+            List<IdTagInfo> tags = idTagInfoRepository.findByIdTag(idTag);
+            if (!tags.isEmpty()) {
+                idDevice = tags.get(0).getIdDevice();
+            }
+        }
+
+        if (idDevice == null || idDevice.isBlank()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("error", "IdDevice header is required when idTag cannot resolve a device"));
+        }
+
+        idDeviceValidator.validate(idDevice);
         var sessionOpt = chargingSessionService.getSessionById(transactionId);
         if (sessionOpt == null || sessionOpt.getSessionId() == null) {
             Map<String, Object> idTagInfo = Map.of("status", "Invalid");
@@ -430,7 +536,7 @@ public ResponseEntity<?> handleAuthorize(
                 return ResponseEntity.ok(ocppResponse);
             }
 
-            if (tag.getExpiryDate().isBefore(LocalDateTime.now())) {
+            if (tag.getExpiryDate() != null && tag.getExpiryDate().isBefore(LocalDateTime.now())) {
                 Map<String, Object> idTagInfo = Map.of("status", "Expired");
                 Object[] ocppResponse = new Object[]{3, parsed.messageId(), Map.of("idTagInfo", idTagInfo)};
 
@@ -514,6 +620,9 @@ public ResponseEntity<?> handleAuthorize(
 
         return ResponseEntity.ok(ocppResponse);
 
+    } catch (IllegalArgumentException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Map.of("error", e.getMessage()));
     } catch (Exception e) {
         e.printStackTrace();
 
@@ -539,14 +648,13 @@ public ResponseEntity<?> handleAuthorize(
     }
 }
 
-    @PostMapping("/bootNotification")
+    @PostMapping({"/bootNotification", "/boot-notification"})
     public ResponseEntity<?> handleBootNotification(
             @RequestBody String rawBody,
-            @RequestHeader("IdDevice") String headerIdDevice) {
+            @RequestHeader(value = "IdDevice", required = false) String headerIdDevice) {
 
         LocalDateTime receivedAt = LocalDateTime.now(ZoneOffset.UTC);
         try {
-            idDeviceValidator.validate(headerIdDevice);
             var parsed = OcppMessageParser.parse(rawBody);
             if (parsed.messageTypeId() != 2 || !"BootNotification".equalsIgnoreCase(parsed.action())) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
@@ -555,11 +663,9 @@ public ResponseEntity<?> handleAuthorize(
 
             var payload = parsed.payload();
             String meterSerialNumber = payload.has("meterSerialNumber") ? payload.get("meterSerialNumber").asText() : null;
-            if (meterSerialNumber == null || meterSerialNumber.isEmpty()) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Missing meterSerialNumber"));
-            }
-            if (!headerIdDevice.equals(meterSerialNumber)) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Header and payload mismatch"));
+
+            if (headerIdDevice == null || headerIdDevice.isBlank()) {
+                headerIdDevice = parsed.messageId();
             }
 
             ObjectNode responsePayload = ocppActionService.handleBootNotification(headerIdDevice, payload);

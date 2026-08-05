@@ -66,6 +66,8 @@ public class OcppActionService {
             plug.setChargePointModel(payload.path("chargePointModel").asText("Unknown"));
             plug.setChargePointVendor(payload.path("chargePointVendor").asText("Unknown"));
             plug.setFirmwareVersion(payload.path("firmwareVersion").asText("1.0.0"));
+            plug.setMeterSerialNumber(payload.path("meterSerialNumber").asText(null));
+            plug.setLastBootNotification(LocalDateTime.now(ZoneOffset.UTC));
             smartPlugRepository.save(plug);
 
             response.put("status", "Accepted");
