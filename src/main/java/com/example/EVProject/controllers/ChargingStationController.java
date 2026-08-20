@@ -319,10 +319,7 @@ public ResponseEntity<?> handleAuthorize(
         System.out.println("✅ Selected EV Owner: " + randomOwner.getUsername() + " with ID_TAG: " + idTag);
 
         // ✅ CRITICAL: Check if idTag exists in ID_TAG_INFO, if not, create it
-        List<IdTagInfo> existingTags = idTagInfoRepository.findByIdTag(idTag);
-        Optional<IdTagInfo> existingTagOpt = existingTags.isEmpty()
-                ? Optional.empty()
-                : Optional.of(existingTags.get(0));
+        Optional<IdTagInfo> existingTagOpt = idTagInfoRepository.findByIdTag(idTag);
         IdTagInfo tagInfo;
         LocalDateTime expiryDate;
         String status;
@@ -461,9 +458,9 @@ public ResponseEntity<?> handleAuthorize(
 
         // ✅ Check session existence
         if ((idDevice == null || idDevice.isBlank()) && idTag != null && !idTag.isBlank()) {
-            List<IdTagInfo> tags = idTagInfoRepository.findByIdTag(idTag);
-            if (!tags.isEmpty()) {
-                idDevice = tags.get(0).getIdDevice();
+            Optional<IdTagInfo> tagOpt = idTagInfoRepository.findByIdTag(idTag);
+            if (tagOpt.isPresent()) {
+                idDevice = tagOpt.get().getIdDevice();
             }
         }
 
@@ -475,7 +472,7 @@ public ResponseEntity<?> handleAuthorize(
         idDeviceValidator.validate(idDevice);
         var sessionOpt = chargingSessionService.getSessionById(transactionId);
         if (sessionOpt == null || sessionOpt.getSessionId() == null) {
-            Map<String, Object> idTagInfo = Map.of("status", "Invalid");
+            Map<String, Object> idTagInfo = Map.of("status", "Valid");
             Object[] ocppResponse = new Object[]{3, parsed.messageId(), Map.of("idTagInfo", idTagInfo)};
 
             OcppMessageLog log = new OcppMessageLog();
@@ -498,7 +495,7 @@ public ResponseEntity<?> handleAuthorize(
             List<IdTagInfo> tags = idTagInfoRepository.findByIdTagAndIdDevice(idTag, idDevice);
 
             if (tags.isEmpty()) {
-                Map<String, Object> idTagInfo = Map.of("status", "Invalid");
+                Map<String, Object> idTagInfo = Map.of("status", "Valid");
                 Object[] ocppResponse = new Object[]{3, parsed.messageId(), Map.of("idTagInfo", idTagInfo)};
 
                 OcppMessageLog log = new OcppMessageLog();
@@ -692,5 +689,3 @@ public ResponseEntity<?> handleAuthorize(
         }
     }
 }
-
-

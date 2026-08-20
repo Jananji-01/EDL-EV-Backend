@@ -81,6 +81,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
@@ -101,6 +102,7 @@ public class RegistrationRequest {
 
     @NotBlank(message = "E-account number is required")
     @Size(min = 10, message = "E-account number must be at least 10 characters")
+    @JsonProperty("e_account_number")
     private String e_account_number;
 
     @NotBlank(message = "Password is required")
@@ -111,7 +113,10 @@ public class RegistrationRequest {
     private String role; // USER, ADMIN, EVOWNER, ROOFTOPSOLAROWNER
 
     // EV_OWNER fields
+    @JsonProperty("mobile_number")
     private String mobile_number;
+    
+    @JsonProperty("no_of_vehicles_owned")
     private Integer no_of_vehicles_owned; // Only for EV_OWNER
 
     // ROOFTOP_SOLAR_OWNER fields

@@ -62,6 +62,11 @@ public class UserService {
         if (userRepository.existsByEmailNative(req.getEmail()) > 0) {
             throw new RuntimeException("Email already exists");
         }
+        if (req.getE_account_number() != null && !req.getE_account_number().trim().isEmpty()) {
+            if (userRepository.existsByEAccountNumberNative(req.getE_account_number()) > 0) {
+                throw new RuntimeException("E-Account Number already exists in the system");
+            }
+        }
 
         User user = new User();
         user.setUsername(req.getUsername());
@@ -185,7 +190,7 @@ public class UserService {
         generateAndSendOtp(user);
     }
 
-    //create admin
+    // create admin
     public User createAdminUser(RegistrationRequest req) {
 
         if (userRepository.existsByUsernameNative(req.getUsername()) > 0) {
@@ -222,9 +227,12 @@ public class UserService {
             String roleName = (String) row[0];
             long count = (Long) row[1];
 
-            if (roleName.equals("ROLE_ADMIN")) admins = count;
-            else if (roleName.equals("ROLE_EVOWNER")) evOwners = count;
-            else if (roleName.equals("ROLE_SOLAROWNER")) solarOwners = count;
+            if (roleName.equals("ROLE_ADMIN"))
+                admins = count;
+            else if (roleName.equals("ROLE_EVOWNER"))
+                evOwners = count;
+            else if (roleName.equals("ROLE_SOLAROWNER"))
+                solarOwners = count;
         }
 
         Map<String, Long> map = new HashMap<>();

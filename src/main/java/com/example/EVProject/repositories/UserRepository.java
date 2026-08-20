@@ -38,6 +38,10 @@ public interface UserRepository extends JpaRepository<User, String> {
     @Query(value = "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM dacons16.app_user WHERE username = :username", nativeQuery = true)
     int existsByUsernameNative(@Param("username") String username);
 
+    // Native query for checking e_account_number existence
+    @Query(value = "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM dacons16.app_user WHERE e_account_number = :eAccountNumber", nativeQuery = true)
+    int existsByEAccountNumberNative(@Param("eAccountNumber") String eAccountNumber);
+
 
     @Query("SELECT r.name, COUNT(u) FROM User u JOIN u.roles r GROUP BY r.name")
     List<Object[]> countUsersByRole();

@@ -40,19 +40,11 @@ public class RooftopSolarOwnerService {
             throw new RuntimeException("Rooftop Solar Owner with this username already exists");
         }
 
-        // Create user first
-        User user = userService.createUser(convertToUserDTO(rooftopSolarOwnerDTO));
+        // Create user and rooftop solar owner (userService handles both)
+        userService.createUser(convertToUserDTO(rooftopSolarOwnerDTO));
 
-        // Create rooftop solar owner
-        RooftopSolarOwner rooftopSolarOwner = new RooftopSolarOwner();
-        rooftopSolarOwner.setUsername(rooftopSolarOwnerDTO.getUsername());
-        rooftopSolarOwner.setPanelCapacity(rooftopSolarOwnerDTO.getPanelCapacity());
-        rooftopSolarOwner.setAddress(rooftopSolarOwnerDTO.getAddress());
-        rooftopSolarOwner.setMobileNumber(rooftopSolarOwnerDTO.getMobileNumber());
-        rooftopSolarOwner.setEAccountNumber(rooftopSolarOwnerDTO.getEAccountNumber());
-        rooftopSolarOwner.setUser(user);
-
-        return rooftopSolarOwnerRepository.save(rooftopSolarOwner);
+        return rooftopSolarOwnerRepository.findByUsername(rooftopSolarOwnerDTO.getUsername())
+                .orElseThrow(() -> new RuntimeException("Creation failed"));
     }
 
     public RooftopSolarOwner updateRooftopSolarOwner(Integer solarOwnerId, RooftopSolarOwnerDTO rooftopSolarOwnerDTO) {
@@ -82,11 +74,14 @@ public class RooftopSolarOwnerService {
 
     private RegistrationRequest convertToUserDTO(RooftopSolarOwnerDTO rooftopSolarOwnerDTO) {
         RegistrationRequest userDTO = new RegistrationRequest();
-        //com.example.EVProject.dto.UserDTO userDTO = new com.example.EVProject.dto.UserDTO(req.getUsername(), req.getEmail(), req.getPassword());
         userDTO.setUsername(rooftopSolarOwnerDTO.getUsername());
         userDTO.setEmail(rooftopSolarOwnerDTO.getEmail());
         userDTO.setPassword(rooftopSolarOwnerDTO.getPassword());
+        userDTO.setRole("SOLAROWNER");
+        userDTO.setAddress(rooftopSolarOwnerDTO.getAddress());
+        userDTO.setSolarCapacity(rooftopSolarOwnerDTO.getPanelCapacity());
+        userDTO.setMobile_number(rooftopSolarOwnerDTO.getMobileNumber());
+        userDTO.setE_account_number(rooftopSolarOwnerDTO.getEAccountNumber());
         return userDTO;
-
     }
 }

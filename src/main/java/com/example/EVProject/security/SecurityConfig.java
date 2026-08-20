@@ -150,7 +150,7 @@ public class SecurityConfig {
                         .requestMatchers("/user/**").permitAll()
                         // role-based endpoints - if you want to keep them secured
                         .requestMatchers("/api/admins/**").hasRole("ADMIN")
-                        .requestMatchers("/api/ev-owners/**").hasAuthority("EVOWNER")
+                        .requestMatchers("/api/ev-owners/**").hasRole("EVOWNER")
                         .requestMatchers("/api/solar-owners/**").hasRole("SOLAROWNER")
                         .requestMatchers("/api/users/**").hasRole("USER")
                         .anyRequest().permitAll() // protect all other endpoints
@@ -164,15 +164,15 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
 
-        // Use setAllowedOriginPatterns to support wildcards like http://10.128.1.227:* with allowCredentials(true)
+        // Use setAllowedOriginPatterns to support wildcards like http://10.128.1.227:*
+        // with allowCredentials(true)
         config.setAllowedOriginPatterns(Arrays.asList(
-            "http://localhost:*",
-            "http://127.0.0.1:*",
-            "http://10.99.0.68:*",
-            "http://10.128.1.227:*",
-            "https://smartplug.ceb.lk",
-            "*"
-        ));
+                "http://localhost:*",
+                "http://127.0.0.1:*",
+                "http://10.99.0.68:*",
+                "http://10.128.1.227:*",
+                "https://smartplug.ceb.lk",
+                "*"));
 
         config.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         // Using "*" in allowed headers is fine for development

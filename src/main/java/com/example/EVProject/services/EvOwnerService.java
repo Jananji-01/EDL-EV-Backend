@@ -40,18 +40,11 @@ public class EvOwnerService {
             throw new RuntimeException("EV Owner with this username already exists");
         }
 
-        // Create user first
-        User user = userService.createUser(convertToUserDTO(evOwnerDTO));
+        // Create user and EV owner (userService handles both)
+        userService.createUser(convertToUserDTO(evOwnerDTO));
 
-        // Create EV owner
-        EvOwner evOwner = new EvOwner();
-        evOwner.setUsername(evOwnerDTO.getUsername());
-        evOwner.setNoOfVehiclesOwned(evOwnerDTO.getNo_of_vehicles_owned());
-        evOwner.setMobileNumber(evOwnerDTO.getMobile_number());
-        evOwner.setEAccountNumber(evOwnerDTO.getE_account_number());
-        evOwner.setUser(user);
-
-        return evOwnerRepository.save(evOwner);
+        return evOwnerRepository.findByUsername(evOwnerDTO.getUsername())
+                .orElseThrow(() -> new RuntimeException("Creation failed"));
     }
 
     public EvOwner updateEvOwner(Integer evOwnerId, EvOwnerDTO evOwnerDTO) {
@@ -80,10 +73,13 @@ public class EvOwnerService {
 
     private RegistrationRequest convertToUserDTO(EvOwnerDTO evOwnerDTO) {
         RegistrationRequest userDTO = new RegistrationRequest();
-        //com.example.EVProject.dto.UserDTO userDTO = new com.example.EVProject.dto.UserDTO(req.getUsername(), req.getEmail(), req.getPassword());
         userDTO.setUsername(evOwnerDTO.getUsername());
         userDTO.setEmail(evOwnerDTO.getEmail());
         userDTO.setPassword(evOwnerDTO.getPassword());
+        userDTO.setRole("EVOWNER");
+        userDTO.setMobile_number(evOwnerDTO.getMobile_number());
+        userDTO.setNo_of_vehicles_owned(evOwnerDTO.getNo_of_vehicles_owned());
+        userDTO.setE_account_number(evOwnerDTO.getE_account_number());
         return userDTO;
     }
 }
