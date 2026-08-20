@@ -472,7 +472,7 @@ public ResponseEntity<?> handleAuthorize(
         idDeviceValidator.validate(idDevice);
         var sessionOpt = chargingSessionService.getSessionById(transactionId);
         if (sessionOpt == null || sessionOpt.getSessionId() == null) {
-            Map<String, Object> idTagInfo = Map.of("status", "Valid");
+            Map<String, Object> idTagInfo = Map.of("status", "Invalid");
             Object[] ocppResponse = new Object[]{3, parsed.messageId(), Map.of("idTagInfo", idTagInfo)};
 
             OcppMessageLog log = new OcppMessageLog();
@@ -495,7 +495,7 @@ public ResponseEntity<?> handleAuthorize(
             List<IdTagInfo> tags = idTagInfoRepository.findByIdTagAndIdDevice(idTag, idDevice);
 
             if (tags.isEmpty()) {
-                Map<String, Object> idTagInfo = Map.of("status", "Valid");
+                Map<String, Object> idTagInfo = Map.of("status", "Invalid");
                 Object[] ocppResponse = new Object[]{3, parsed.messageId(), Map.of("idTagInfo", idTagInfo)};
 
                 OcppMessageLog log = new OcppMessageLog();
